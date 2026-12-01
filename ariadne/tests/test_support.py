@@ -9,6 +9,7 @@ from pathlib import Path
 
 from ariadne.support import (
     STATUS_CONTRADICTED,
+    STATUS_CONTESTED,
     STATUS_SUPPORTED,
     STATUS_UNRESOLVED,
     build_candidate,
@@ -85,6 +86,41 @@ class RunSupportTests(unittest.TestCase):
         self.assertFalse(report["scope"]["searched"])
         self.assertFalse(report["next"]["retrieval_recommended"])
         self.assertEqual(before, after, "the frozen view must not be modified")
+
+    def test_mixed_evidence_has_consistent_status_verdict_and_next_step(self) -> None:
+        report, _, _ = self._run([
+            {"claim_id": "knowledge:papers:paper_a::claim_1", "relation": "support",
+             "reason": "supports calibration"},
+            {"claim_id": "knowledge:papers:paper_b::claim_1", "relation": "oppose",
+             "reason": "opposes calibration under matched conditions"},
+        ])
+        self.assertEqual(report["status"], STATUS_CONTESTED)
+        self.assertEqual(report["verdict"]["class"], report["status"])
+        self.assertTrue(report["next"]["retrieval_recommended"])
+        self.assertIn("opposition", report["next"]["reason"])
+        self.assertIn("conditions", report["next"]["how"])
+        self.assertIn("`contested`", render_markdown(report))
+
+    def test_scope_counts_unique_candidates_across_retry(self) -> None:
+        from unittest import mock
+
+        candidates = [{"id": n["id"], "content": n["summary"]} for n in toy_view()["nodes"]]
+        responses = iter([
+            {"links": []},
+            {"links": [{"claim_id": candidates[2]["id"], "relation": "support",
+                        "reason": "support found on the broader pass"}]},
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "view.json"
+            path.write_text(json.dumps(toy_view()), encoding="utf-8")
+            with mock.patch("pipeline_merge_question.question_layer.candidate_pool",
+                            side_effect=[candidates[:2], candidates[1:]]):
+                report = run_support(path, build_candidate("Calibrate the model"),
+                                     call_json=lambda prompt: next(responses))
+        self.assertEqual(report["status"], STATUS_SUPPORTED)
+        self.assertEqual(report["scope"]["claims_offered_to_judge"], 3)
+        self.assertEqual(report["scope"]["nodes_judged"], 3)
+        self.assertIn("claims offered to the judge: 3", render_markdown(report))
 
     def test_no_support_is_reported_as_unsearched_not_unsupported_forever(self) -> None:
         report, _, _ = self._run([])
@@ -230,6 +266,31 @@ class ExpansionTests(unittest.TestCase):
         self.assertTrue(report["scope"]["searched"])
         self.assertEqual(report["scope"]["retrieval"]["nodes_added"], 1)
         self.assertEqual(report["links"]["support"][0]["origin"], "retrieval")
+        self.assertIn("searched LKM: yes", render_markdown(report))
+        self.assertNotIn("searched LKM: no", render_markdown(report))
+        self.assertIn("retrieved graph overlay", render_markdown(report))
+        self.assertEqual(report["scope"]["nodes_judged"],
+                         report["scope"]["claims_offered_to_judge"])
+        # The CLI renders the same report in text and JSON modes.
+        import contextlib
+        import io
+        from ariadne.cli import build_parser
+        for json_mode in (False, True):
+            args = build_parser().parse_args([
+                "support", "--view", "view.json", "--candidate", "Calibrate",
+                *(["--json"] if json_mode else []),
+            ])
+            stdout = io.StringIO()
+            with mock.patch("ariadne.support.run_support", return_value=report), \
+                    mock.patch("ariadne.cli.resolve_runtime", return_value=runtime), \
+                    contextlib.redirect_stdout(stdout):
+                self.assertEqual(args.func(args), 0)
+            if json_mode:
+                self.assertEqual(json.loads(stdout.getvalue())["scope"], report["scope"])
+            else:
+                self.assertIn("searched LKM: yes", stdout.getvalue())
+                self.assertIn(f"{report['scope']['claims_offered_to_judge']} claims judged",
+                              stdout.getvalue())
         self.assertEqual(report["status"], STATUS_SUPPORTED)
 
     def test_expansion_requires_explicit_approval(self) -> None:

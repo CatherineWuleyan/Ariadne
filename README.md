@@ -59,25 +59,32 @@ The aircraft demo rebuilds the graph and reasoning paths from the bundled inputs
 
 ## Quick start
 
-Three commands, in order. The first two give you a graph; the third tests a
-candidate against one.
+Install and run the free offline example first:
 
 ```bash
+git clone https://github.com/CatherineWuleyan/Ariadne.git
+cd Ariadne
 ./install.sh
-
-# 1. a graph to work with: bundled example (free), your own files, or retrieval
 ./run.sh demo --out outputs/demo
-./run.sh ask "How is aircraft simulation design done?" --top-k 2 --yes
-./run.sh ask "..." --papers my-papers.json          # local PDF / Markdown / graph
+```
 
-# 2. test a candidate against that graph
+To test a candidate against that graph, configure an OpenAI-compatible model
+endpoint and API key. This step uses billable model calls, but needs no Bohr account:
+
+```bash
+./run.sh config init
+./run.sh config test --api
 ./run.sh support --view outputs/demo/04_question/domain_view_question.json \
   --candidate "Calibrate the aerodynamic model against measured flight-test deltas." \
   --out outputs/support/calibration
 ```
 
+To build a graph from online retrieval, complete the Bohr setup below before
+running `./run.sh ask "How is aircraft simulation design done?" --top-k 2 --yes`.
+You can also use `./run.sh ask "..." --papers my-papers.json` with local inputs.
+
 `ask` writes the same file at `<RUN>/05_outputs/domain_view_question.json`. That
-view is the only input `support` needs.
+view is the evidence input for `support`; model configuration is also required.
 
 `support` judges the candidate against claims already in the graph. It makes no
 LKM calls and never edits the view -- one model call per candidate, plus one
@@ -85,9 +92,9 @@ retry if nothing supports it. The report says what it covered:
 
 | Field | Meaning |
 | --- | --- |
-| `status` | `supported`, `contradicted`, or `unresolved_in_graph` |
+| `status` | `supported`, `contested` (both support and opposition), `contradicted`, or `unresolved_in_graph` |
 | `scope.searched` | `false` unless you passed `--expand` |
-| `scope.claims_offered_to_judge` | how many claims the judge actually saw |
+| `scope.claims_offered_to_judge` | unique claims offered across all judge calls, including retries |
 
 So `unresolved_in_graph` means "not in this graph", never "not true". Add
 `--expand 4 --yes` to search LKM for related papers first (billable: one search
@@ -98,8 +105,16 @@ a different operation.
 
 ## Setup
 
-Requirements: Python 3.12+ (the pinned Gaia IR compiler needs it), and for live questions a Bohrium account and an
-OpenAI-compatible model endpoint. `demo` and `support` need neither.
+Requirements: Python 3.12+ (the pinned Gaia IR compiler needs it).
+
+| Command | Model endpoint and API key | Bohr CLI and authenticated account |
+| --- | --- | --- |
+| `demo` | No | No |
+| `support` | Yes | Only with `--expand` |
+| `ask` with local graph/text files | Yes | No |
+| `ask` with online retrieval or LKM ids | Yes | Yes |
+
+For online retrieval, install Bohr and authenticate after configuring the model:
 
 ```bash
 npm install -g bohr-cli

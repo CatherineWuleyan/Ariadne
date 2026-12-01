@@ -30,6 +30,7 @@ from .util import AriadneError, REPO, read_json, write_json
 SCHEMA = "ariadne.support"
 SCHEMA_VERSION = "0.1.0"
 STATUS_SUPPORTED = "supported"
+STATUS_CONTESTED = "contested"
 STATUS_CONTRADICTED = "contradicted"
 STATUS_UNRESOLVED = "unresolved_in_graph"
 
@@ -73,6 +74,8 @@ def build_candidate(
 
 
 def _status(links: Mapping[str, list[dict[str, str]]]) -> str:
+    if links.get("support") and links.get("oppose"):
+        return STATUS_CONTESTED
     if links.get("support"):
         return STATUS_SUPPORTED
     if links.get("oppose"):
@@ -298,7 +301,11 @@ def run_support(
             },
             "note": "absence of support links in this view, not a failed judge call",
         }
-    offered = raw_calls[0].get("candidates") if raw_calls else []
+    offered = {
+        str(claim["id"])
+        for call in raw_calls
+        for claim in call.get("candidates") or []
+    }
     status = _status({rel: [l for l in links if l["relation"] == rel]
                       for rel in ("support", "oppose", "bounds")})
 
@@ -318,7 +325,7 @@ def run_support(
                 if expansion else
                 "not attempted: only claims already in this view were judged"
             ),
-            "nodes_judged": len(working_view.get("nodes") or []),
+            "nodes_judged": len(offered),
             "claims_offered_to_judge": len(offered or []),
             "broaden_retry": bool(broaden_retry),
         },
@@ -342,6 +349,16 @@ def run_support(
 
 def _next_step(report: Mapping[str, Any]) -> dict[str, Any]:
     status = report.get("status")
+    if status == STATUS_CONTESTED:
+        return {
+            "retrieval_recommended": True,
+            "reason": "the graph contains both support and opposition for this candidate",
+            "how": (
+                "review the supporting and opposing claims and their conditions; "
+                "use --expand N with a targeted --query to seek evidence that resolves "
+                "the disagreement"
+            ),
+        }
     if status == STATUS_SUPPORTED:
         return {
             "retrieval_recommended": False,
@@ -417,9 +434,10 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         "",
         f"- view: `{scope.get('view')}`",
         f"- nodes / edges: {scope.get('node_count')} / {scope.get('edge_count')}",
-        f"- **searched LKM: no** — {scope.get('retrieval')}",
-        "- absence here is not absence in the literature; only the claims in this "
-        "view were judged",
+        f"- **searched LKM: {'yes' if scope.get('searched') else 'no'}**",
+        ("- scope: claims from the input view and retrieved graph overlay"
+         if scope.get("searched") else
+         "- absence here is not absence in the literature; only the claims in this view were judged"),
         f"- claims offered to the judge: {scope.get('claims_offered_to_judge')}",
         "",
     ]

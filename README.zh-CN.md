@@ -65,12 +65,32 @@ Ariadne 提供证据图和推理路径，研究者据此作出判断。
 git clone https://github.com/CatherineWuleyan/Ariadne.git
 cd Ariadne
 ./install.sh
-./run.sh demo
+./run.sh demo --out outputs/demo
 ```
 
 在浏览器中打开命令打印的 HTML 路径即可。图的数据已嵌入文件，无需启动服务器。
 
-在线提问前，安装 Bohr 命令行工具并配置账户：
+检查候选答案需要先配置兼容 OpenAI 接口的模型服务和 API key。`support` 会产生模型调用费用；不使用 `--expand` 时，无需 Bohr 账户。
+
+```bash
+./run.sh config init
+./run.sh config test --api
+./run.sh support --view outputs/demo/04_question/domain_view_question.json \
+  --candidate "用实测飞行数据校准气动模型。" --out outputs/support/calibration
+```
+
+在线 `ask` 生成的图位于 `<RUN>/05_outputs/domain_view_question.json`，其中 `<RUN>` 为命令打印的运行目录。
+
+| 命令 | 模型服务与 API key | Bohr 命令行与已登录账户 |
+| --- | --- | --- |
+| `demo` | 不需要 | 不需要 |
+| `support` | 需要 | 仅 `--expand` 时需要 |
+| `ask` 使用本地图和文本 | 需要 | 不需要 |
+| `ask` 在线检索或使用 LKM 编号 | 需要 | 需要 |
+
+`support` 的状态包括 `supported`、`contested`（支持与反对证据并存）、`contradicted` 和 `unresolved_in_graph`。报告中的 `scope.claims_offered_to_judge` 统计所有判断调用（包括重试）实际收到的不同 claim 数量；`scope.searched` 表示是否执行了扩展检索。
+
+在线提问或使用 `support --expand` 前，安装 Bohr 命令行工具并配置账户：
 
 ```bash
 npm install -g bohr-cli
